@@ -39,3 +39,15 @@ def test_standardise_variables(glider_grab):
     variables = df.columns
     for var in variables:
         assert var in server_parameter_rename.values()
+
+
+def test_query_keeps_zero_bounds():
+    """A bound on the equator or the prime meridian is not a missing bound."""
+    g = GliderDataFetcher()
+    g.datasets = []  # Skip the dataset search, only build the constraints.
+    g.query(min_lat=0, max_lat=0, min_lon=0, max_lon=0)
+
+    assert g.fetcher.constraints["latitude>="] == 0
+    assert g.fetcher.constraints["latitude<="] == 0
+    assert g.fetcher.constraints["longitude>="] == 0
+    assert g.fetcher.constraints["longitude<="] == 0

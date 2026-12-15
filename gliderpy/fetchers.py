@@ -166,10 +166,10 @@ class GliderDataFetcher:
         # dropping it instead.
         min_time = min_time or "1970-01-01"
         max_time = max_time or "2038-01-19"
-        min_lat = min_lat or -90.0
-        max_lat = max_lat or 90.0
-        min_lon = min_lon or -180.0
-        max_lon = max_lon or 180.0
+        min_lat = -90.0 if min_lat is None else min_lat
+        max_lat = 90.0 if max_lat is None else max_lat
+        min_lon = -180.0 if min_lon is None else min_lon
+        max_lon = 180.0 if max_lon is None else max_lon
 
         self.fetcher.constraints = {
             "time>=": min_time,
