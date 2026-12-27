@@ -2,41 +2,28 @@
 
 from __future__ import annotations
 
-import warnings
+import importlib
 from typing import TYPE_CHECKING
 
-try:
-    import matplotlib.dates as mdates
-    import matplotlib.pyplot as plt
-    import numpy as np
-except ModuleNotFoundError:
-    warnings.warn(
-        "gliderpy requires matplotlib plotting.",
-        stacklevel=1,
-    )
-
-try:
-    import cartopy.crs as ccrs
-
-except ModuleNotFoundError:
-    warnings.warn(
-        "gliderpy requires cartopy for plotting.",
-        stacklevel=1,
-    )
-
-try:
-    import gsw
-except ModuleNotFoundError:
-    warnings.warn(
-        "gliderpy requires gsw plotting.",
-        stacklevel=1,
-    )
-
-
 if TYPE_CHECKING:
+    from types import ModuleType
+
+    import matplotlib.pyplot as plt
     import pandas as pd
 
 from pandas_flavor import register_dataframe_method
+
+
+def _import_optional(name: str) -> ModuleType:
+    """Import an optional plotting dependency only when it is needed."""
+    try:
+        return importlib.import_module(name)
+    except ModuleNotFoundError as err:
+        msg = (
+            f"Plotting requires '{err.name}'. "
+            'Install it with: pip install "gliderpy[plotting]"'
+        )
+        raise ModuleNotFoundError(msg, name=err.name) from err
 
 
 @register_dataframe_method
@@ -48,6 +35,8 @@ def plot_track(
 
     :return: figures, axes
     """
+    ccrs = _import_optional("cartopy.crs")
+    plt = _import_optional("matplotlib.pyplot")
     x = df["longitude"]
     y = df["latitude"]
     dx, dy = 2, 4
@@ -83,6 +72,8 @@ def plot_transect(
     :param var: variable to colour the scatter plot
     :return: figure, axes
     """
+    mdates = _import_optional("matplotlib.dates")
+    plt = _import_optional("matplotlib.pyplot")
     cmap = kw.get("cmap")
 
     fignums = plt.get_fignums()
@@ -136,6 +127,7 @@ def plot_cast(
     :param color: color for the plot line (default: None)
     :return: figure, axes
     """
+    plt = _import_optional("matplotlib.pyplot")
     g = df.groupby(["longitude", "latitude"])
     profile = g.get_group(list(g.groups)[profile_number])
 
@@ -160,6 +152,9 @@ def plot_ts(
 
     :return: figure, axes
     """
+    gsw = _import_optional("gsw")
+    np = _import_optional("numpy")
+    plt = _import_optional("matplotlib.pyplot")
     df["sa"] = gsw.conversions.SA_from_SP(
         df["salinity"],
         df["pressure"],
