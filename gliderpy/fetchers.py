@@ -1,8 +1,7 @@
 """Helper methods to fetch glider data from multiple ERDDAP serves."""
 
 import datetime
-import functools
-from copy import copy
+import warnings
 from numbers import Number
 
 import pandas as pd
@@ -29,52 +28,74 @@ OptionalDateTime = datetime.datetime | str
 _server = "https://gliders.ioos.us/erddap"
 
 
+def _status_code(exc: Exception) -> int | None:
+    """Find the HTTP status code of an error, or of the error behind it."""
+    # erddapy raises a new HTTPError without a response,
+    # so we also need to look at the original error.
+    for err in (exc, exc.__cause__):
+        response = getattr(err, "response", None)
+        if response is not None:
+            return response.status_code
+    return None
+
+
 def retry_only_on_real_errors(exc: Exception) -> bool:
     """Retry on real fetch errors."""
     # If the error is an HTTP status error, only retry on 5xx errors.
-    html_code = 500
-    if isinstance(exc, HTTPError):
-        return exc.response.status_code >= html_code
-    return isinstance(exc, HTTPError)
+    server_error = 500
+    if not isinstance(exc, HTTPError):
+        return False
+    status_code = _status_code(exc)
+    return status_code is not None and status_code >= server_error
 
 
 def _call_erddapy(glider_grab: "GliderDataFetcher") -> pd.DataFrame:
     """Temporary workaround until we move optional stamina to erddapy."""
-    # NB: We will attempt 3 times, but return an empty dataset after that.
-    stop = 3
+    # NB: We will attempt 3 times, then raise the last error.
     for attempt in stamina.retry_context(
         on=retry_only_on_real_errors,
-        attempts=4,
+        attempts=3,
     ):
         with attempt:
-            if attempt.num == stop:
-                return pd.DataFrame()
             return glider_grab.fetcher.to_pandas()
     return pd.DataFrame()
 
 
-@functools.lru_cache(maxsize=128)
 def _to_pandas(
     glider_grab: "GliderDataFetcher",
     *,
     query: OptionalBool = True,
-) -> pd.DataFrame:
-    """Thin wrapper to cache results when multiple datasets are requested."""
+) -> dict[str, pd.DataFrame]:
+    """Download every requested dataset and record the ones that fail."""
     df_all = {}
-    glider_grab_copy = copy(glider_grab)
+    glider_grab.failed_datasets = {}
     if query:
-        dataset_ids = glider_grab_copy.datasets["Dataset ID"]
+        dataset_ids = glider_grab.datasets["Dataset ID"]
     else:
-        dataset_ids = glider_grab_copy.dataset_ids
+        dataset_ids = glider_grab.dataset_ids
 
     for dataset_id in dataset_ids:
-        glider_grab_copy.fetcher.dataset_id = dataset_id
-        glider_df = _call_erddapy(glider_grab_copy)
+        glider_grab.fetcher.dataset_id = dataset_id
+        try:
+            glider_df = _call_erddapy(glider_grab)
+        except HTTPError as err:
+            # ERDDAP answers 404 when no rows match the constraints.
+            if "no matching results" not in str(err):
+                glider_grab.failed_datasets[dataset_id] = str(err)
+            continue
         if glider_df.empty:
             continue
-        dataset_url = glider_grab_copy.fetcher.get_download_url().split("?")[0]
+        dataset_url = glider_grab.fetcher.get_download_url().split("?")[0]
         glider_df = standardise_df(glider_df, dataset_url)
         df_all.update({dataset_id: glider_df})
+
+    if glider_grab.failed_datasets:
+        failed = ", ".join(glider_grab.failed_datasets)
+        warnings.warn(
+            f"Could not download these datasets: {failed}. "
+            "See the failed_datasets attribute for the errors.",
+            stacklevel=3,
+        )
     return df_all
 
 
@@ -119,6 +140,7 @@ class GliderDataFetcher:
         self.fetcher.variables = server_vars[server]
         self.dataset_ids: OptionalList = None
         self.datasets: OptionalDF = None
+        self.failed_datasets: dict[str, str] = {}
 
     def to_pandas(self: "GliderDataFetcher") -> pd.DataFrame:
         """Return data from the server as a pandas dataframe.
