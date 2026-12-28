@@ -8,6 +8,7 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import pytest
 
 from gliderpy.fetchers import GliderDataFetcher
@@ -100,3 +101,20 @@ def test_plot_ts(glider_data):
     """Test plot_ts accessor."""
     fig, _ = plot_ts(glider_data)
     return fig
+
+
+def test_plot_cast_keeps_axis_inverted():
+    """Plotting two casts on one axis must keep the surface at the top."""
+    df = pd.DataFrame(
+        {
+            "longitude": [1.0, 1.0, 2.0, 2.0],
+            "latitude": [1.0, 1.0, 2.0, 2.0],
+            "pressure": [0, 100, 0, 100],
+            "temperature": [20.0, 10.0, 21.0, 11.0],
+        },
+    )
+    fig, ax = plt.subplots()
+    df.plot_cast(0, var="temperature", ax=ax)
+    df.plot_cast(1, var="temperature", ax=ax)
+    assert ax.yaxis_inverted()
+    plt.close(fig)

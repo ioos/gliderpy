@@ -147,7 +147,8 @@ def plot_cast(
     ax.plot(profile[var], profile["pressure"], label=var, color=color)
     ax.set_ylabel("Pressure")
     ax.set_xlabel(var)
-    ax.invert_yaxis()
+    if not ax.yaxis_inverted():
+        ax.invert_yaxis()
 
     return fig, ax
 
